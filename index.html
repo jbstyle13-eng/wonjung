@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="경기장숙소">
+<title>경기장숙소</title>
+<style>
+body{font-family:-apple-system,sans-serif;margin:0;padding:16px;background:#f5f5f5;max-width:640px}
+h2{margin:0 0 12px}
+input,select,button{font-size:16px;padding:10px;margin:4px 0;width:100%;box-sizing:border-box;border-radius:8px;border:1px solid #ccc}
+button.go,button.more{background:#fee500;border:0;font-weight:bold}
+.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0}
+.card a{display:inline-block;margin:6px 6px 0 0;padding:8px 10px;background:#eee;border-radius:8px;text-decoration:none;color:#000;font-size:14px}
+small{color:#666}
+</style></head><body>
+<h2>경기장숙소</h2>
+<input id="key" type="password" placeholder="카카오 REST API 키 (처음 한 번만)">
+<input id="q" placeholder="경기장 이름 (예: 대전한밭종합운동장)">
+<select id="r">
+  <option value="1000">반경 1km</option>
+  <option value="3000">반경 3km</option>
+  <option value="5000" selected>반경 5km</option>
+  <option value="10000">반경 10km</option>
+</select>
+<button class="go" onclick="go()">주변 숙소 찾기</button>
+<div id="out"></div>
+<button class="more" id="more" style="display:none" onclick="more()">더 보기</button>
+<script>
+const $=id=>document.getElementById(id);
+$('key').value=localStorage.getItem('k')||'';
+let st={x:0,y:0,page:1,key:'',r:5000,count:0};
+function esc(s){return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function api(p,params,key){
+  const r=await fetch('https://dapi.kakao.com/v2/local/search/'+p+'?'+new URLSearchParams(params),{headers:{Authorization:'KakaoAK '+key}});
+  if(!r.ok)throw new Error('오류 '+r.status);
+  return r.json();
+}
+async function go(){
+  const key=$('key').value.trim(),q=$('q').value.trim(),out=$('out');
+  $('more').style.display='none';
+  if(!key||!q){out.textContent='키와 경기장 이름을 입력해 주세요';return}
+  localStorage.setItem('k',key);
+  out.textContent='찾는 중...';
+  try{
+    const k=await api('keyword.json',{query:q,size:1},key);
+    const d=k.documents[0];
+    if(!d){out.textContent='경기장을 찾지 못했어요';return}
+    st={x:d.x,y:d.y,page:1,key:key,r:$('r').value,count:0};
+    out.innerHTML='<p><b>'+esc(d.place_name)+'</b> 주변 숙소</p><div id="list"></div>';
+    await load();
+  }catch(e){out.textContent='문제가 생겼어요: '+e.message}
+}
+async function load(){
+  const l=await api('category.json',{category_group_code:'AD5',x:st.x,y:st.y,radius:st.r,sort:'distance',size:15,page:st.page},st.key);
+  let h='';
+  l.documents.forEach(p=>{
+    st.count++;
+    h+='<div class="card"><b>'+st.count+'. '+esc(p.place_name)+'</b><br><small>'+esc(p.address_name)+' · '+p.distance+'m'+(p.phone?' · '+esc(p.phone):'')+'</small><br>'
+    +'<a href="'+esc(p.place_url)+'" target="_blank">카카오맵 후기·평점</a>'
+    +'<a href="https://search.naver.com/search.naver?query='+encodeURIComponent(p.place_name+' 가격')+'" target="_blank">네이버 가격</a></div>';
+  });
+  if(st.count===0)h='<p>이 반경에는 숙소가 없어요. 거리를 넓혀 보세요.</p>';
+  $('list').insertAdjacentHTML('beforeend',h);
+  $('more').style.display=(l.meta.is_end||st.page>=3)?'none':'block';
+}
+async function more(){
+  st.page++;
+  try{await load()}catch(e){$('out').insertAdjacentHTML('beforeend','<p>문제가 생겼어요: '+esc(e.message)+'</p>')}
+}
+</script></body></html>
